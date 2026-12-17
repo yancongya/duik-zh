@@ -267,3 +267,7 @@ npm run sync:test
 ---
 
 Copyright © RxLaboratory & contributors（上游原文）；中文译文贡献者见 git 历史。文档以 GFDL 1.3 分发。
+
+### 首屏加载回归
+
+`npm run landing:publish` 更新本地首页后，运行 `npm run brand:test` 与 `node scripts/test-duik-boot-browser.mjs`。浏览器回归验证慢网时先预加载首屏角色、动画持续、就绪后退场，并检查加载失败时的静态回退与重试入口。

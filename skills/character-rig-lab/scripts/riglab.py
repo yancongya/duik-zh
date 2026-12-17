@@ -106,7 +106,7 @@ def verify_project(project):
     return {'passed':True,'sourceSha256':actual,'parts':len(manifest['parts']),'pixelExact':True,'project':str(project)}
 
 def component_entries(project):
-    runtime=['character-rig.js','character-rig-core.js','rig-controller-overlay.js','rig-vendor/rev2d-ik.js','rig-vendor/LICENSE-Rev2D.txt']
+    runtime=['character-rig.js','character-rig-core.js','rig-asset-loader.js','rig-controller-overlay.js','rig-vendor/rev2d-ik.js','rig-vendor/LICENSE-Rev2D.txt']
     entries={name:(WEB/name).read_bytes() for name in runtime}
     for path in sorted((project/'rig').rglob('*')):
         if path.is_file() and not path.name.startswith('.'):

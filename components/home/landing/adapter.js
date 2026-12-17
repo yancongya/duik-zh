@@ -20,7 +20,7 @@ export function mountSlot(host) {
     attemptLife?.abort(); attemptLife = new AbortController();
     stage.dataset.rigState = 'loading';
     retry.disabled = true; status.textContent = '正在加载角色…';
-    viewport.innerHTML = '<character-rig id="duik-hero-character" src="/riglab-project/rig.json" interaction="both" controls="visible" aria-label="拖动控制器调整角色姿态"></character-rig>';
+    viewport.innerHTML = '<character-rig id="duik-hero-character" data-duik-hero-preload src="/riglab-project/rig.json" interaction="both" controls="visible" aria-label="拖动控制器调整角色姿态"></character-rig>';
     character = viewport.querySelector('character-rig');
     const current = character;
     const isCurrent = () => !disposed && generation === version && character === current;

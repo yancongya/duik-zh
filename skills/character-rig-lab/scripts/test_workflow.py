@@ -70,7 +70,7 @@ class ComponentExportTests(unittest.TestCase):
             self.assertIsNone(archive.testzip())
             names=set(archive.namelist())
             self.assertEqual(len(names),result['files'])
-            for name in ['character-rig.js','character-rig-core.js','rig-controller-overlay.js','rig-vendor/rev2d-ik.js','rig-vendor/LICENSE-Rev2D.txt','rig/rig.json','index.html']:
+            for name in ['character-rig.js','character-rig-core.js','rig-asset-loader.js','rig-controller-overlay.js','rig-vendor/rev2d-ik.js','rig-vendor/LICENSE-Rev2D.txt','rig/rig.json','index.html']:
                 self.assertIn(name,names)
             self.assertNotIn('rig-test.js',names)
             self.assertNotIn('rig-test.html',names)

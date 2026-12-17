@@ -106,7 +106,15 @@ test('head cleanup is scoped, byte-preserving and safe on repeat publishing',()=
 });
 
 test('translated copy cannot rename runtime script or stylesheet assets',async()=>{
-  const paths=[...new Set([...html.matchAll(/\b(?:src|href)=["'](\/_nuxt\/[^"']+)["']/g)].map(m=>m[1].split('?')[0]))];
+  const refs=new Set();
+  function walk(node){
+    for(const attr of node.attrs||[]){
+      if(['src','href'].includes(attr.name)&&attr.value.startsWith('/_nuxt/'))refs.add(attr.value.split('?')[0]);
+    }
+    for(const child of node.childNodes||[])walk(child);
+  }
+  walk(parse(html));
+  const paths=[...refs];
   assert(paths.length>20,'Expected copied runtime asset references');
   const missing=[];
   for(const path of paths){try{await access(join(root,'public',decodeURIComponent(path)));}catch{missing.push(path);}}

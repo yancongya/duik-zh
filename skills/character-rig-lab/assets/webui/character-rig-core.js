@@ -1,5 +1,6 @@
 import {solveTwoBone} from './rig-vendor/rev2d-ik.js';
 import {renderControllers,CONTROLLER_STYLE} from './rig-controller-overlay.js';
+import {loadRigManifest,loadRigImage,rigAssetURL,takeLandingRig} from './rig-asset-loader.js';
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)), rad=x=>x*Math.PI/180;
 const I=()=>[1,0,0,1,0,0];
 const point=(m,p)=>[m[0]*p[0]+m[2]*p[1]+m[4],m[1]*p[0]+m[3]*p[1]+m[5]];
@@ -9,11 +10,11 @@ function segment(a,b,ta,tb){const angle=Math.atan2(tb[1]-ta[1],tb[0]-ta[0])-Math
 const initial=()=>({rootX:0,rootY:0,body:0,head:0,wristL:0,wristR:0,blink:0,gaze:0,brow:0,smile:0,hair:0,hairL:0,hairR:0,handL:[0,0],handR:[0,0]});
 
 /** One rendering implementation shared by the workbench and embeddable element. */
-export async function mountCharacterRig({elements,manifestURL,onChange=()=>{},onError=()=>{},signal,interaction:initialInteraction='drag',controls=true}){
+export async function mountCharacterRig({elements,manifestURL,onChange=()=>{},onError=()=>{},signal,interaction:initialInteraction='drag',controls=true,preloadedHero=false}){
  const $=id=>elements[id],NS='http://www.w3.org/2000/svg';
  for(const name of ['stage','rigCanvas','controls','sourceImage','stageLabels'])if(!$(name))throw Error('Missing rig element: '+name);
  const state={pose:initial(),mode:'assembled',playing:false,animation:'idle',visible:new Set(),selected:'torso',showControls:controls,showLabels:false,showMesh:false,overlay:false};
- let rig,gl,program,positionBuffer,sourceBuffer,loc={},camera=[-160,-80,1632,1399],renderedPose=initial(),matrices=[],arms={},positions,resources=[],supports=[],dirty=true,frame=0,blinkStart=null,animationStart=0;
+ let primed,rig,gl,program,positionBuffer,sourceBuffer,loc={},camera=[-160,-80,1632,1399],renderedPose=initial(),matrices=[],arms={},positions,resources=[],supports=[],dirty=true,frame=0,blinkStart=null,animationStart=0;
  let destroyed=false,active=true,raf=0,resizeObserver,drag=null,interaction=initialInteraction,layoutDirty=true;
  const life=new AbortController(),allocated={textures:[],buffers:[],shaders:[]},reduced=matchMedia('(prefers-reduced-motion: reduce)');
  const hover={x:0,y:0,tx:0,ty:0};
@@ -25,12 +26,11 @@ export async function mountCharacterRig({elements,manifestURL,onChange=()=>{},on
  function requestRender(){dirty=true;if(!destroyed&&active&&!raf&&rig&&gl)raf=requestAnimationFrame(tick);}
  function stop(){if(state.playing)state.pose=structuredClone(renderedPose);state.playing=false;}
  function cancelDrag(pointerId){if(!drag||(pointerId!==undefined&&pointerId!==drag.id))return;const id=drag.id;drag=null;const el=$('controls');try{if(el.hasPointerCapture(id))el.releasePointerCapture(id);}catch(error){if(error.name!=='NotFoundError')throw error;}}
- function destroy(){if(destroyed)return;destroyed=true;cancelDrag();life.abort();signal?.removeEventListener('abort',destroy);cancelAnimationFrame(raf);raf=0;resizeObserver?.disconnect();if(gl){for(const t of allocated.textures)gl.deleteTexture(t);for(const b of allocated.buffers)gl.deleteBuffer(b);for(const s of allocated.shaders)gl.deleteShader(s);if(program)gl.deleteProgram(program);}resources=[];supports=[];$('controls').replaceChildren();}
+ function destroy(){if(destroyed)return;destroyed=true;cancelDrag();life.abort();primed?.abort();signal?.removeEventListener('abort',destroy);cancelAnimationFrame(raf);raf=0;resizeObserver?.disconnect();if(gl){for(const t of allocated.textures)gl.deleteTexture(t);for(const b of allocated.buffers)gl.deleteBuffer(b);for(const s of allocated.shaders)gl.deleteShader(s);if(program)gl.deleteProgram(program);}resources=[];supports=[];$('controls').replaceChildren();}
  if(signal?.aborted){destroy();assertAlive();}signal?.addEventListener('abort',destroy,{once:true});
  const sliderDefs=[['body','上身倾斜',-4,4,.1,'°'],['head','头部倾斜',-8,8,.1,'°'],['wristL','抬起手腕',-18,18,.1,'°'],['blink','闭眼',0,1,.01,'%'],['gaze','视线左右',-1,1,.01,''],['brow','眉毛抬起',-1,1,.01,''],['smile','微笑幅度',0,1,.01,''],['hair','发梢摆动',-3,3,.1,'°']];
 
  function svg(tag,attrs,parent=$('controls')){const el=document.createElementNS(NS,tag);for(const [k,v]of Object.entries(attrs))el.setAttribute(k,String(v));parent.append(el);return el;}
-function loadImage(src){return new Promise((resolve,reject)=>{const img=new Image();const cancel=()=>{img.src='';reject(new DOMException('Rig loading cancelled','AbortError'));};const done=()=>life.signal.removeEventListener('abort',cancel);img.onload=()=>{done();resolve(img);};img.onerror=()=>{done();reject(new Error('图片加载失败：'+src));};if(life.signal.aborted){cancel();return;}life.signal.addEventListener('abort',cancel,{once:true});img.src=src;});}
 function shader(type,source){const s=gl.createShader(type);allocated.shaders.push(s);gl.shaderSource(s,source);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;}
 function setupGL(){gl=$('rigCanvas').getContext('webgl',{alpha:true,antialias:true,premultipliedAlpha:true,preserveDrawingBuffer:true});if(!gl)throw Error('当前浏览器不支持 WebGL，请启用硬件加速。不会回退为单张假绑定图片。');
 program=gl.createProgram();gl.attachShader(program,shader(gl.VERTEX_SHADER,'attribute vec2 a_position;attribute vec2 a_source;uniform vec4 u_camera;uniform vec4 u_bbox;varying vec2 v_uv;void main(){vec2 p=(a_position-u_camera.xy)/u_camera.zw;gl_Position=vec4(p.x*2.0-1.0,1.0-p.y*2.0,0.0,1.0);v_uv=(a_source-u_bbox.xy)/u_bbox.zw;}'));
@@ -38,7 +38,7 @@ gl.attachShader(program,shader(gl.FRAGMENT_SHADER,'precision highp float;uniform
 for(const n of ['a_position','a_source'])loc[n]=gl.getAttribLocation(program,n);for(const n of ['u_camera','u_bbox','u_image'])loc[n]=gl.getUniformLocation(program,n);
 positionBuffer=gl.createBuffer();sourceBuffer=gl.createBuffer();allocated.buffers.push(positionBuffer,sourceBuffer);gl.bindBuffer(gl.ARRAY_BUFFER,sourceBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(rig.vertices.flatMap(v=>v.slice(0,2))),gl.STATIC_DRAW);gl.enableVertexAttribArray(loc.a_source);gl.vertexAttribPointer(loc.a_source,2,gl.FLOAT,false,0,0);gl.enableVertexAttribArray(loc.a_position);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);gl.uniform1i(loc.u_image,0);
 on($('rigCanvas'),'webglcontextlost',e=>{e.preventDefault();active=false;cancelAnimationFrame(raf);raf=0;onError(new Error('WebGL 上下文已丢失，请重新挂载角色'));});}
-async function textureResource(p){const img=await loadImage(p.src);assertAlive();const texture=gl.createTexture();allocated.textures.push(texture);gl.bindTexture(gl.TEXTURE_2D,texture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);const index=gl.createBuffer();allocated.buffers.push(index);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,index);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(p.indices),gl.STATIC_DRAW);return {...p,texture,index,image:img};}
+async function textureResource(p){const img=await (primed?.assets.get(p.src)??loadRigImage(p.src,life.signal));assertAlive();const texture=gl.createTexture();allocated.textures.push(texture);gl.bindTexture(gl.TEXTURE_2D,texture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);const index=gl.createBuffer();allocated.buffers.push(index);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,index);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(p.indices),gl.STATIC_DRAW);return {...p,texture,index,image:img};}
 function setMatrices(p){const j=rig.joints,root=[1,0,0,1,p.rootX,p.rootY],body=multiply(root,rotation(j.body,p.body)),neck=multiply(body,rotation(j.neck,p.head*.25)),head=multiply(neck,rotation(j.head,p.head*.75));matrices=[root,body,neck,head];arms={};
 for(const side of ['r','l']){const rest=rig.joints[side],s=point(body,rest.shoulder),e=point(body,rest.elbow),w=point(body,rest.wrist),offset=p[side==='l'?'handL':'handR'];const target=[w[0]+offset[0],w[1]+offset[1]];const result=solveTwoBone(s,e,w,target,s);arms[side]=result;const upper=segment(rest.shoulder,rest.elbow,s,result.elbow),fore=segment(rest.elbow,rest.wrist,result.elbow,result.wrist),hand=multiply(fore,rotation(rest.wrist,p[side==='l'?'wristL':'wristR']));matrices.push(upper,fore,hand);}}
 function skinVertex(v,x=v[0],y=v[1]){let px=0,py=0,total=0;for(let i=0;i<10;i++){const w=v[i+2];if(!w)continue;const m=matrices[i];px+=w*(m[0]*x+m[2]*y+m[4]);py+=w*(m[1]*x+m[3]*y+m[5]);total+=w;}return [px/(total||1),py/(total||1)];}
@@ -92,15 +92,17 @@ on($('controls'),'keydown',e=>{const h=e.target.closest('[data-control]');if(!h|
 
  try{
  if(!['none','drag','hover','both'].includes(interaction))throw Error('Unknown interaction mode');
- const url=new URL(manifestURL,location.href);if(url.origin!==location.origin)throw Error('绑定素材必须从当前站点本地加载');
- const response=await fetch(url,{cache:'no-store',signal:life.signal});if(!response.ok)throw Error('绑定数据加载失败 HTTP '+response.status);rig=await response.json();assertAlive();
- if(rig.profile!=='upper-body-2d-v1')throw Error('Unsupported rig profile');
- const asset=src=>{const u=new URL(src,url);if(u.origin!==location.origin)throw Error('角色资源必须同源');return u.href;};
+ const url=new URL(manifestURL,location.href);
+ primed=preloadedHero?takeLandingRig(url):undefined;
+ rig=await (primed?.manifest??loadRigManifest(url,life.signal));assertAlive();
+ const asset=src=>rigAssetURL(src,url);
  rig.source=asset(rig.source);rig.archive=asset(rig.archive);for(const p of [...rig.parts,...rig.eyeSupports,rig.faceSupport]){p.src=asset(p.src);if(p.thumbnail)p.thumbnail=asset(p.thumbnail);}
  const keys={body:'bodyDegrees',head:'headDegrees',wristL:'wristDegrees',hair:'hairDegrees'};for(const d of sliderDefs)if(keys[d[0]]){d[2]=-rig.motionLimits[keys[d[0]]];d[3]=rig.motionLimits[keys[d[0]]];}
- state.visible=new Set(rig.parts.map(p=>p.id));setupGL();resources=await Promise.all(rig.parts.map(textureResource));assertAlive();
+ state.visible=new Set(rig.parts.map(p=>p.id));setupGL();
+ const bodyTextures=Promise.all(rig.parts.map(textureResource));
  const facial=rig.parts.filter(p=>/^(eye-|iris-|brow-)/.test(p.id)||p.id==='mouth'),triangleKeys=new Set(),indices=[];for(const p of facial)for(let i=0;i<p.indices.length;i+=3){const tri=p.indices.slice(i,i+3),key=tri.join(',');if(!triangleKeys.has(key)){triangleKeys.add(key);indices.push(...tri);}}
- supports=await Promise.all([textureResource({id:'face-support',...rig.faceSupport,indices}),...rig.eyeSupports.map(textureResource)]);assertAlive();
+ const faceTextures=Promise.all([textureResource({id:'face-support',...rig.faceSupport,indices}),...rig.eyeSupports.map(textureResource)]);
+ [resources,supports]=await Promise.all([bodyTextures,faceTextures]);primed=undefined;assertAlive();
  $('sourceImage').src=rig.source;bindInput();resizeObserver=new ResizeObserver(layout);resizeObserver.observe($('stage'));layout();render();
  const api={
   getState:diagnostics,

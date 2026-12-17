@@ -327,10 +327,13 @@ html=patchNavigationSSR(html);
 html=patchHeroRibbonSSR(html,renderHeroMarqueeSSR());
 const bootStyle=await readFile(path.join(root,'components/brand/boot.css'),'utf8');
 const bootScript=await readFile(path.join(root,'components/brand/boot.js'),'utf8');
-html=html.replace('</head>',`<style data-duik-boot-style>${bootStyle}</style></head>`);
+html=html.replace('</head>',`<link rel="preload" as="image" href="/brand/v1/logo-loader.svg"><link rel="modulepreload" href="/rig-asset-loader.js"><style data-duik-boot-style>${bootStyle}</style></head>`);
 // A sibling of the hydration root. Never gate Nuxt or steal focus/scroll.
 html=html.replace(/<body\b[^>]*>/,tag=>tag+'<div id="duik-boot" aria-hidden="true"><img src="/brand/v1/logo.svg" width="96" height="96" alt=""><p role="status">正在准备创作舞台</p></div><script data-duik-boot-script>'+bootScript+'</script>');
 html=html.replace('</head>','<script>if(["127.0.0.1","localhost","[::1]"].includes(location.hostname)&&new URLSearchParams(location.search).get("perf")==="1"){const s=document.createElement("script");s.src="/duik-perf-observer.js";document.head.append(s)}</script></head>');
 await writeFile(path.join(pub,'landing.html'),html);
+for(const file of ['character-rig.js','character-rig-core.js','rig-asset-loader.js']){
+  await copyFile(path.join(root,'skills/character-rig-lab/assets/webui',file),path.join(pub,file));
+}
 for(const [from,to] of [['hero-slot.mjs',slot],['learning-slot.mjs',learningSlot],['pose-slot.mjs','_nuxt/duik-pose-slot.js'],['content.mjs','duik-landing-content.js'],['adapter.js','duik-landing.js'],['theme.css','duik-landing.css']])await copyFile(path.join(source,from),path.join(pub,to));
 console.log(JSON.stringify({published:true,replacedInputs:ranges.length,baseline,rootRoute:'/',runtime:'preserved',theme:'light'}));

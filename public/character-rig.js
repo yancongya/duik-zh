@@ -20,10 +20,12 @@ export class CharacterRigElement extends (globalThis.HTMLElement||class{}){
     super();this.attachShadow({mode:'open'}).innerHTML=template;
     this.rig=null;this.ready=Promise.resolve(null);this._version=0;this._inView=true;
   }
-  connectedCallback(){this._mount();}
-  disconnectedCallback(){this._dispose();}
+  connectedCallback(){this._connected=true;this._mount();}
+  disconnectedCallback(){this._connected=false;this._dispose();}
   attributeChangedCallback(name,oldValue,value){
-    if(oldValue===value||!this.isConnected)return;
+    // Parser reactions for initial attributes can run after insertion but
+    // before connectedCallback. Only connectedCallback owns the first mount.
+    if(oldValue===value||!this._connected||!this.isConnected)return;
     if(name==='src'){this._mount();return;}
     if(this.rig)this.rig.configure(this._options());
   }
@@ -40,7 +42,7 @@ export class CharacterRigElement extends (globalThis.HTMLElement||class{}){
       try{
         const elements=Object.fromEntries(['stage','rigCanvas','controls','sourceImage','stageLabels'].map(id=>[id,this.shadowRoot.getElementById(id)]));
         const options=this._options();
-        const rig=await mountCharacterRig({elements,manifestURL:new URL(source,this.ownerDocument.baseURI),signal,interaction:options.interaction,controls:options.showControls,
+        const rig=await mountCharacterRig({elements,manifestURL:new URL(source,this.ownerDocument.baseURI),signal,interaction:options.interaction,controls:options.showControls,preloadedHero:this.hasAttribute("data-duik-hero-preload"),
           onChange:state=>{if(version===this._version)this.dispatchEvent(new CustomEvent('rig-change',{detail:state,bubbles:true,composed:true}));},
           onError:error=>{status.textContent=error.message;status.className='status error';this.dispatchEvent(new CustomEvent('rig-error',{detail:{message:error.message},bubbles:true,composed:true}));}});
         if(version!==this._version||!this.isConnected){rig.destroy();throw new DOMException('Unmounted','AbortError');}

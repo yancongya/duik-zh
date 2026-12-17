@@ -8,7 +8,14 @@
   const timers=new Set(),listeners=[];
   const startedAt=Date.now(),introMs=1800,exitMs=820,revealDelay=140,revealMs=1180;
   const page=document.documentElement;
-  let done=false,shown=false,observer,settled=false,exiting=false,removed=false;
+  let done=false,shown=false,observer,settled=false,exiting=false,removed=false,watchdog;
+  // This is a stalled-load fallback, not the length of the animation.
+  const idleLimit=30000;
+  function watchProgress(){
+    if(done||exiting||settled)return;
+    clearTimeout(watchdog);timers.delete(watchdog);
+    watchdog=later(()=>finish('timeout'),idleLimit);
+  }
   const later=(fn,ms)=>{const id=setTimeout(()=>{timers.delete(id);fn();},ms);timers.add(id);return id;};
   const listen=(target,type,fn)=>{target.addEventListener(type,fn);listeners.push(()=>target.removeEventListener(type,fn));};
   const clearTimers=()=>{timers.forEach(clearTimeout);timers.clear();};
@@ -60,6 +67,10 @@
   shown=true;page.dataset.duikEntry='pending';root.dataset.active='true';root.setAttribute('aria-hidden','false');root.dataset.state='loading';
   image.src='/brand/v1/logo-loader.svg';
   inspect();
-  if(done)return;
-  later(()=>finish('timeout'),5000);
+  if(done||exiting)return;
+  watchProgress();
+  // Runs outside Nuxt, while the original Logo SVG is entering or looping.
+  import('/rig-asset-loader.js').then(({primeLandingRig})=>{
+    if(!done&&!exiting)primeLandingRig(new URL('/riglab-project/rig.json',location.href),watchProgress);
+  }).catch(()=>{}); // normal Hero loading will report a real failure
 })();

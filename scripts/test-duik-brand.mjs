@@ -32,6 +32,11 @@ test('landing SSR and hydrated head and Nextra share the formal icon',async()=>{
   assert.equal((html.match(/id="duik-boot"/g)||[]).length,1);
   assert(html.indexOf('id="duik-boot"')<html.indexOf('id="__nuxt"'));
   assert(html.includes('data-duik-boot-style'));assert(html.includes('data-duik-boot-script'));
+  assert(html.includes('<link rel="preload" as="image" href="/brand/v1/logo-loader.svg">'));
+  assert(html.includes('<link rel="modulepreload" href="/rig-asset-loader.js">'));
+  for(const file of ['character-rig.js','character-rig-core.js','rig-asset-loader.js']){
+    assert.equal(await read('public/'+file),await read('skills/character-rig-lab/assets/webui/'+file));
+  }
   assert(!/<link\b[^>]*rel="icon"[^>]*href="\/duik-experience\/icons\/controller.svg"/.test(html));
 });
 
@@ -57,11 +62,11 @@ test('warm-cache readiness still completes the approved entrance and a soft hand
   f.tick(500);assert.equal(f.pending,0);assert.equal(f.doc.documentElement.dataset.duikEntry,undefined);f.tick(10000);assert.equal(f.removed,1);
 });
 test('pending shows intro/loop only until actual hero readiness',()=>{
-  const f=fixture({ready:'loading'});assert.equal(f.root.dataset.active,'true');assert.equal(f.image.src,'/brand/v1/logo-loader.svg');f.tick(2600);assert.equal(f.root.dataset.active,'true');
+  const f=fixture({ready:'loading'});assert.equal(f.root.dataset.active,'true');assert.equal(f.image.src,'/brand/v1/logo-loader.svg');f.tick(12000);assert.equal(f.root.dataset.active,'true');assert.equal(f.root.dataset.state,'loading');
   f.setState('ready');assert.equal(f.root.dataset.state,'exiting');assert.equal(f.image.src,'/brand/v1/logo-loader.svg','Do not snap to a static frame during fade');assert(f.disconnected);f.tick(820);assert.equal(f.removed,1);f.late();assert.equal(f.removed,1);
 });
 test('timeout, late success and failure never strand or restart loader',()=>{
-  for(const reason of ['timeout','error']){const f=fixture({ready:'loading'});f.tick(200);if(reason==='timeout')f.tick(4800);else f.setState('error');assert.equal(f.doc.documentElement.dataset.duikBoot,reason);f.setState('ready');f.tick(10000);assert.equal(f.removed,1);assert.equal(f.pending,0);assert.equal(f.root.dataset.active,undefined);}
+  for(const reason of ['timeout','error']){const f=fixture({ready:'loading'});f.tick(200);if(reason==='timeout'){f.tick(29800);} else f.setState('error');assert.equal(f.doc.documentElement.dataset.duikBoot,reason);f.setState('ready');f.tick(10000);assert.equal(f.removed,1);assert.equal(f.pending,0);assert.equal(f.root.dataset.active,undefined);}
 });
 test('reduce, deep links and hidden initial tabs bypass the intro',()=>{
   for(const options of [{reduced:true},{hash:'#workflow'},{hidden:true}]){const f=fixture(options);assert.equal(f.removed,1);assert.equal(f.pending,0);}
@@ -107,4 +112,40 @@ test('fallback poster has exact original RGBA and original hash stays intact',as
   assert(!routes.some(x=>x.source==='/riglab-project/source.png'));
   const route=routes.find(x=>x.source==='/riglab-project/source-optimized-v1.png');
   const b=await sharp(fileURLToPath(new URL('../public'+route.destination,import.meta.url))).ensureAlpha().raw().toBuffer();assert(a.equals(b));
+});
+
+test('landing primer starts manifest before hydration and hands the same texture requests to Hero',async()=>{
+  const old={fetch:globalThis.fetch,Image:globalThis.Image,location:globalThis.location};
+  const calls=[],images=[],progress=[];
+  const root='https://duik.example/duik-zh/riglab-project/';
+  globalThis.location={origin:'https://duik.example'};
+  globalThis.fetch=async url=>{
+    calls.push(url.href);
+    return {ok:true,json:async()=>({profile:'upper-body-2d-v1',parts:[{src:'arm.png'},{src:'arm.png'}],
+      eyeSupports:[{src:'eye.png'}],faceSupport:{src:'face.png'}})};
+  };
+  globalThis.Image=class{
+    set src(value){this.url=value;images.push(this);}
+  };
+  try {
+    const {primeLandingRig,takeLandingRig,loadRigManifest}=await import('../public/rig-asset-loader.js?brand-regression');
+    const url=new URL(root+'rig.json');
+    primeLandingRig(url,()=>progress.push('loaded'));
+    primeLandingRig(url);
+    assert.deepEqual(calls,[url.href]);
+    // Let the priming microtasks dispatch textures before the renderer claims the work.
+    await new Promise(setImmediate);
+    assert.deepEqual(images.map(i=>i.url),['arm.png','eye.png','face.png'].map(p=>root+p));
+    const pending=takeLandingRig(url);assert.equal((await pending.manifest).profile,'upper-body-2d-v1');
+    assert.equal(pending.assets.size,3);
+    assert.equal(calls.length,1);
+    images.forEach(i=>i.onload());
+    assert.deepEqual(await Promise.all(pending.assets.values()),images);
+    assert.equal(progress.length,4);
+    assert.equal(takeLandingRig(url),undefined);
+    primeLandingRig(url);assert.equal(calls.length,1);
+    await loadRigManifest(url);assert.equal(calls.length,2,'Retry must not reuse the consumed request');
+  } finally {
+    for(const [k,v] of Object.entries(old))if(v===undefined)delete globalThis[k];else globalThis[k]=v;
+  }
 });
