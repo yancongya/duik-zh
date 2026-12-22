@@ -2,6 +2,7 @@
 
 > Duik Ángela（After Effects 专业角色绑定与动画工具集）的**非官方**中文文档站与产品介绍首页。
 
+- **在线站点**：[产品落地页](https://yancongya.github.io/duik-zh/) · [中文文档](https://yancongya.github.io/duik-zh/docs/)
 - 官方网站：[duik.org](https://duik.org/)
 - 上游文档仓库：[RxLaboratory/Duik](https://github.com/RxLaboratory/Duik) · `src-docs/docs/`
 - 技术栈：**Nextra 4**（Next.js App Router）· 内容直接同步上游 Markdown，不爬取官网 HTML
